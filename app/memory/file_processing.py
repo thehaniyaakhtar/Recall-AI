@@ -2,14 +2,11 @@
 from io import BytesIO
 
 from pypdf import PdfReader
-from sentence_transformers import SentenceTransformer
 
 from app.database.database import SessionLocal
+from app.embeddings import embed_text
 from app.memory.memory_service import create_memory
 from app.vector_store.qdrant import store_memory_vector
-
-
-embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def extract_file_text(filename, file_bytes):
@@ -69,9 +66,7 @@ def save_file_memories(user_id, filename, file_text):
                 f"Chunk {index}. Content: {chunk}"
             )
 
-            embedding = embedding_model.encode(
-                memory_text
-            ).tolist()
+            embedding = embed_text(memory_text)
 
             memory = create_memory(
                 db=db,

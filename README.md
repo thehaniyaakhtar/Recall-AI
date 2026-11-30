@@ -93,6 +93,12 @@ Each successful run appends measured results to
 metrics over evaluation runs; latency is printed for each run. These are
 retrieval measurements, not end-to-end Gemini response-time benchmarks.
 
+Install the optional plotting dependency before running evaluation:
+
+```powershell
+python -m pip install -r requirements-evaluation.txt
+```
+
 No before/after benchmark data is included: a valid comparison requires running
 both versions against the same dataset and evaluation cases. Do not interpret
 the graph as a before/after comparison unless that baseline has been collected.

@@ -2,8 +2,8 @@
 from typing import TypedDict
 
 from langgraph.graph import StateGraph, START, END
-from sentence_transformers import SentenceTransformer
 
+from app.embeddings import embed_text
 from app.memory.memory_decision import should_remember
 from app.memory.extraction_service import extract_memories
 from app.memory.duplicate_service import find_similar_memory
@@ -20,9 +20,6 @@ class AgentState(TypedDict):
     new_memories: list
     duplicate_memories: list
     saved_memories: list
-
-
-embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def decide_memory(state: AgentState):
@@ -77,9 +74,7 @@ def store_memories(state: AgentState):
         for item in state.get("new_memories", []):
             memory_text = item["memory_text"]
 
-            embedding = embedding_model.encode(
-                memory_text
-            ).tolist()
+            embedding = embed_text(memory_text)
 
             memory = create_memory(
                 db=db,

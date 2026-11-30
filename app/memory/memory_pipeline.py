@@ -1,15 +1,9 @@
-from sentence_transformers import SentenceTransformer
-
+from app.embeddings import embed_text
 from app.memory.extraction_service import extract_memories
 from app.memory.memory_service import create_memory
 from app.memory.memory_decision import should_remember
 from app.memory.duplicate_service import find_similar_memory
 from app.vector_store.qdrant import store_memory_vector
-
-
-embedding_model = SentenceTransformer(
-    "all-MiniLM-L6-v2"
-)
 
 
 def process_message(db, user_id, user_message):
@@ -45,9 +39,7 @@ def process_message(db, user_id, user_message):
             continue
 
         # 5. Create embedding
-        embedding = embedding_model.encode(
-            memory_text
-        ).tolist()
+        embedding = embed_text(memory_text)
 
         # 6. Save memory in PostgreSQL
         memory = create_memory(

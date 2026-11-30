@@ -1,18 +1,11 @@
 
-from sentence_transformers import SentenceTransformer
-
 from app.database.database import SessionLocal
+from app.embeddings import embed_text
 from app.memory.retrieval_service import retrieve_memories
 
 
-embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
-
-
 def retrieve_relevant_memories(user_id, question):
-    # Convert the question into a vector.
-    query_embedding = embedding_model.encode(
-        question
-    ).tolist()
+    query_embedding = embed_text(question)
 
     db = SessionLocal()
 
