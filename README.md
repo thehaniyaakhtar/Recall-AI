@@ -10,7 +10,8 @@ supports importing TXT and PDF documents as searchable memory chunks.
 - Embed and retrieve relevant memories with Sentence Transformers and Qdrant.
 - Generate answers with Gemini and LangGraph.
 - Upload TXT and PDF files through the web interface.
-- Use a responsive dark-themed chat UI at `/ui/`.
+- Use the responsive chat UI at `/ui/` to manage memories and ask questions with
+  relevant saved context.
 - Evaluate retrieval quality and create a graph from measured evaluation runs.
 
 ## Requirements
