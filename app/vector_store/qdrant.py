@@ -2,7 +2,15 @@ import os
 
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchValue,
+    PointIdsList,
+    PointStruct,
+    VectorParams,
+)
 
 load_dotenv()
 
@@ -34,26 +42,65 @@ def create_collection():
         print("Collection already exists")
 
 
-def store_memory_vector(memory_id, embedding):
+def store_memory_vector(memory_id, embedding, user_id=None):
+    payload = {"memory_id": memory_id}
+    if user_id is not None:
+        payload["user_id"] = user_id
+
     client.upsert(
         collection_name=COLLECTION_NAME,
         points=[
             PointStruct(
                 id=memory_id,
                 vector=embedding,
-                payload={"memory_id": memory_id},
+                payload=payload,
             )
         ],
     )
 
 
-def search_memory_vectors(query_embedding, limit=5):
-    results = client.query_points(
+def delete_memory_vector(memory_id):
+    client.delete(
         collection_name=COLLECTION_NAME,
-        query=query_embedding,
-        limit=limit,
+        points_selector=PointIdsList(points=[memory_id]),
     )
-    return results.points
+
+
+def search_memory_vectors(query_embedding, limit=5, user_id=None):
+    query_args = {
+        "collection_name": COLLECTION_NAME,
+        "query": query_embedding,
+        "limit": limit,
+    }
+
+    if user_id is not None:
+        query_args["query_filter"] = Filter(
+            must=[
+                FieldCondition(
+                    key="user_id",
+                    match=MatchValue(value=user_id),
+                )
+            ]
+        )
+
+    results = client.query_points(**query_args).points
+
+    if user_id is not None and len(results) < limit:
+        legacy_results = client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=query_embedding,
+            limit=max(limit * 10, limit),
+        ).points
+        existing_ids = {point.id for point in results}
+        results.extend(
+            point
+            for point in legacy_results
+            if point.id not in existing_ids
+            and point.payload
+            and point.payload.get("user_id") is None
+        )
+
+    return results[:limit]
 
 
 create_collection()

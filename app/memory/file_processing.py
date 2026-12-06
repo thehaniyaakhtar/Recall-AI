@@ -4,9 +4,7 @@ from io import BytesIO
 from pypdf import PdfReader
 
 from app.database.database import SessionLocal
-from app.embeddings import embed_text
-from app.memory.memory_service import create_memory
-from app.vector_store.qdrant import store_memory_vector
+from app.memory.memory_service import create_memory, delete_memory
 
 
 def extract_file_text(filename, file_bytes):
@@ -58,6 +56,7 @@ def save_file_memories(user_id, filename, file_text):
 
     db = SessionLocal()
     saved = []
+    created_ids = []
 
     try:
         for index, chunk in enumerate(chunks, start=1):
@@ -65,8 +64,6 @@ def save_file_memories(user_id, filename, file_text):
                 f"Source file: {filename}. "
                 f"Chunk {index}. Content: {chunk}"
             )
-
-            embedding = embed_text(memory_text)
 
             memory = create_memory(
                 db=db,
@@ -76,23 +73,29 @@ def save_file_memories(user_id, filename, file_text):
                 importance_score=5
             )
 
-            try:
-                store_memory_vector(
-                    memory_id=memory.id,
-                    embedding=embedding
-                )
-            except Exception:
-                db.delete(memory)
-                db.commit()
-                raise
+            created_ids.append(memory.id)
 
             saved.append({
                 "id": memory.id,
                 "memory_text": memory.memory_text,
-                "memory_type": memory.memory_type
+                "memory_type": memory.memory_type,
+                "origin": "file",
             })
 
         return saved
+    except Exception:
+        cleanup_errors = []
+        for memory_id in reversed(created_ids):
+            try:
+                delete_memory(db, memory_id, user_id)
+            except Exception as cleanup_error:
+                cleanup_errors.append(cleanup_error)
+        if cleanup_errors:
+            raise RuntimeError(
+                "File ingestion failed and one or more chunks could not "
+                "be removed."
+            ) from cleanup_errors[0]
+        raise
 
     finally:
         db.close()

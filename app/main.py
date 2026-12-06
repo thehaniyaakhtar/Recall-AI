@@ -1,11 +1,22 @@
+import logging
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Path as PathParam,
+    Query,
+    UploadFile,
+)
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.agent.chat_graph import chat_graph
+from app.agent.graph import graph as memory_graph
 from app.database.base import Base
 from app.database.database import SessionLocal, engine
 from app.memory.file_processing import extract_file_text, save_file_memories
@@ -14,11 +25,14 @@ from app.memory.memory_service import (
     delete_memory,
     get_all_memories,
     get_memory,
+    memory_to_dict,
     update_memory,
 )
 from app.memory.schemas import MemoryCreate, MemoryUpdate
 
 app = FastAPI(title="Long Term Memory AI Assistant")
+logger = logging.getLogger(__name__)
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 @app.on_event("startup")
@@ -56,17 +70,11 @@ def create_new_memory(
      db = db,
      user_id = memory.user_id,
      memory_text = memory.memory_text,
-     memory_type = memory.memory_type,
+     memory_type = f"manual:{memory.memory_type}",
      importance_score = memory.importance_score   
     )
     
-    # return newly created memory as JSON
-    return {
-        "id": new_memory.id,
-        "memory_text": new_memory.memory_text,
-        "memory_type": new_memory.memory_type,
-        "importance_score": new_memory.importance_score
-    }
+    return memory_to_dict(new_memory)
 
 
 # GET ALL MEMORIES FOR A USER
@@ -74,7 +82,7 @@ def create_new_memory(
 
 @app.get("/memories/{user_id}")
 def get_memories(
-    user_id: int,
+    user_id: Annotated[int, PathParam(gt=0)],
     db: Session = Depends(get_db)
 ):
     # memories ask the server to find all memories
@@ -84,22 +92,14 @@ def get_memories(
     )
     
     # converting database objects into JSON dictionaries
-    return [
-        {
-            "id": memory.id,
-            "memory_text": memory.memory_text,
-            "memory_type": memory.memory_type,
-            "importance_score": memory.importance_score
-        }
-        for memory in memories
-    ]
+    return [memory_to_dict(memory) for memory in memories]
   
 # for user_id, 
 # find one memory using memory and user id  
 @app.get("/memory/{memory_id}")
 def get_single_memory(
-    memory_id: int,
-    user_id: int,
+    memory_id: Annotated[int, PathParam(gt=0)],
+    user_id: Annotated[int, Query(gt=0)],
     db: Session = Depends(get_db)
 ):
     memory = get_memory(
@@ -110,50 +110,47 @@ def get_single_memory(
 
     # if nothing was found, return error
     if memory is None:
-        return {"error": "Memory not found"}
+        raise HTTPException(status_code=404, detail="Memory not found.")
 
-    # return memory as JSON
-    return {
-        "id": memory.id,
-        "memory_text": memory.memory_text,
-        "memory_type": memory.memory_type,
-        "importance_score": memory.importance_score
-    }
+    return memory_to_dict(memory)
 
 
 # Updating memory
 @app.put("/memory/{memory_id}")
 def update_single_memory(
-    memory_id: int,
-    user_id: int,
+    memory_id: Annotated[int, PathParam(gt=0)],
+    user_id: Annotated[int, Query(gt=0)],
     memory: MemoryUpdate,
     db: Session = Depends(get_db)
 ):
+    memory_type = memory.memory_type
+    if (
+        memory_type is not None
+        and memory_type != "file_memory"
+        and not memory_type.startswith(("manual:", "conversation:"))
+    ):
+        memory_type = f"manual:{memory_type}"
+
     # Send updated informationn to the service layer
     updated_memory = update_memory(
         db=db,
         memory_id=memory_id,
         user_id=user_id,
         memory_text=memory.memory_text,
-        memory_type=memory.memory_type,
+        memory_type=memory_type,
         importance_score=memory.importance_score
     )
 
     if updated_memory is None:
-        return {"error": "Memory not found"}
+        raise HTTPException(status_code=404, detail="Memory not found.")
 
-    return {
-        "id": updated_memory.id,
-        "memory_text": updated_memory.memory_text,
-        "memory_type": updated_memory.memory_type,
-        "importance_score": updated_memory.importance_score
-    }
+    return memory_to_dict(updated_memory)
 
 
 @app.delete("/memory/{memory_id}")
 def delete_single_memory(
-    memory_id: int,
-    user_id: int,
+    memory_id: Annotated[int, PathParam(gt=0)],
+    user_id: Annotated[int, Query(gt=0)],
     db: Session = Depends(get_db)
 ):
     deleted = delete_memory(
@@ -163,7 +160,7 @@ def delete_single_memory(
     )
 
     if not deleted:
-        return {"error": "Memory not found"}
+        raise HTTPException(status_code=404, detail="Memory not found.")
 
     return {
         "message": "Memory deleted successfully"
@@ -171,12 +168,34 @@ def delete_single_memory(
 
 
 class ChatRequest(BaseModel):
-    user_id: int
-    question: str
+    user_id: int = Field(gt=0)
+    question: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("question")
+    @classmethod
+    def strip_question(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Question must not be blank.")
+        return value
 
 
 @app.post("/chat")
 def chat(request: ChatRequest):
+    memory_result = {}
+    memory_error = None
+    try:
+        memory_result = memory_graph.invoke({
+            "user_id": request.user_id,
+            "user_message": request.question,
+        })
+    except Exception:
+        logger.exception("Automatic memory processing failed for user %s.", request.user_id)
+        memory_error = (
+            "I couldn't process this message for long-term memory. "
+            "Your chat answer may still use memories saved earlier."
+        )
+
     result = chat_graph.invoke({
         "user_id": request.user_id,
         "question": request.question,
@@ -185,16 +204,30 @@ def chat(request: ChatRequest):
         "answer": ""
     })
 
+    memories_saved = memory_result.get("saved_memories", [])
+    memories_updated = memory_result.get("updated_memories", [])
+    if memory_error:
+        memory_status = "failed"
+    elif memories_saved or memories_updated:
+        memory_status = "saved"
+    else:
+        memory_status = "unchanged"
+
     return {
         "question": request.question,
         "memories_used": result["memories"],
-        "answer": result["answer"]
+        "answer": result["answer"],
+        "memories_saved": memories_saved,
+        "memories_updated": memories_updated,
+        "memory_conflicts": memory_result.get("memory_conflicts", []),
+        "memory_status": memory_status,
+        "memory_error": memory_error,
     }
 
 
 @app.post("/files/{user_id}")
 async def upload_file(
-    user_id: int,
+    user_id: Annotated[int, PathParam(gt=0)],
     file: UploadFile = File(...)
 ):
     filename = file.filename or ""
@@ -205,9 +238,14 @@ async def upload_file(
             detail="Only TXT and PDF files are supported."
         )
 
-    file_bytes = await file.read()
-
     try:
+        file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(file_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Files must be 10 MB or smaller.",
+            )
+
         text = extract_file_text(filename, file_bytes)
 
         saved = save_file_memories(
@@ -222,6 +260,9 @@ async def upload_file(
             "memories": saved
         }
 
+    except HTTPException:
+        raise
+
     except ValueError as error:
         raise HTTPException(
             status_code=400,
@@ -229,6 +270,7 @@ async def upload_file(
         )
 
     except Exception as error:
+        logger.exception("File processing failed for user %s.", user_id)
         raise HTTPException(
             status_code=500,
             detail="File processing failed. Check the server logs."

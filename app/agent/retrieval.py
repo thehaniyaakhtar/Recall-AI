@@ -2,6 +2,7 @@
 from app.database.database import SessionLocal
 from app.embeddings import embed_text
 from app.memory.retrieval_service import retrieve_memories
+from app.memory.memory_service import memory_to_dict
 
 
 def retrieve_relevant_memories(user_id, question):
@@ -19,15 +20,7 @@ def retrieve_relevant_memories(user_id, question):
         )
 
         # Return only the useful details.
-        return [
-            {
-                "id": memory.id,
-                "memory_text": memory.memory_text,
-                "memory_type": memory.memory_type,
-                "importance_score": memory.importance_score
-            }
-            for memory in memories
-        ]
+        return [memory_to_dict(memory) for memory in memories]
 
     finally:
         db.close()
