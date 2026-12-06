@@ -191,17 +191,17 @@
     }
     @media (max-width: 680px) {
       .app { display: block; }
-      .sidebar { position: static; height: auto; flex-direction: row; align-items: center; gap: 6px; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
+      .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
       .brand { padding: 0; font-size: 14px; }
       .brand-mark { width: 30px; height: 30px; border-radius: 9px; }
       .new-chat { width: auto; margin-left: auto; padding: 9px 11px; font-size: 10px; }
       .upload-card { display: none; }
       .upload-quick { display: inline-flex; align-items: center; justify-content: center; }
       .nav, .sidebar > .side-label, .sidebar > div:not(.brand), .sidebar-spacer { display: none; }
-      .sidebar > div:has(.nav) { display: block; }
+      .sidebar > div:has(.nav) { display: block; flex: 1 0 100%; }
       .sidebar > div:has(.nav) .side-label { display: none; }
       .sidebar .nav { display: flex; }
-      .sidebar .nav-button { display: flex; width: auto; padding: 8px; font-size: 0; }
+      .sidebar .nav-button { display: flex; width: auto; padding: 8px; font-size: 10px; }
       .sidebar .nav-button .nav-icon { display: block; font-size: 15px; }
       .sidebar .nav-count { display: none; }
       .sidebar-foot { display: none; }
