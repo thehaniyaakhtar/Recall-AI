@@ -9,9 +9,11 @@ supports importing TXT and PDF documents as searchable memory chunks.
 - Create, list, update, and delete user-scoped memories through the API.
 - Embed and retrieve relevant memories with Sentence Transformers and Qdrant.
 - Generate answers with Gemini and LangGraph.
+- Automatically extract durable facts from ordinary chat messages, avoid
+  duplicates, and update or flag related memories when appropriate.
 - Upload TXT and PDF files through the web interface.
-- Use the responsive chat UI at `/ui/` to manage memories and ask questions with
-  relevant saved context.
+- Use the responsive chat UI at `/ui/` to chat, manage memories, and search
+  uploaded knowledge with relevant saved context.
 - Evaluate retrieval quality and create a graph from measured evaluation runs.
 
 ## Requirements
@@ -66,6 +68,40 @@ python -m uvicorn app.main:app --reload
 
 The database table is created automatically at application startup.
 
+## Conversational memory
+
+Chat messages are checked for useful long-term facts before the assistant
+retrieves context and answers. Greetings, small talk, and temporary details
+should not be stored. New facts are embedded and written to PostgreSQL and
+Qdrant; repeated facts are skipped. Explicit corrections can update a related
+memory, while ambiguous contradictions are kept and reported so they can be
+reviewed in the memory library.
+
+The chat response keeps the existing `question`, `memories_used`, and `answer`
+fields, and adds:
+
+- `memories_saved` and `memories_updated`: facts that were saved or changed.
+- `memory_conflicts`: conflicting facts that were retained for review.
+- `memory_status` and `memory_error`: whether automatic memory processing
+  succeeded. A memory-processing failure is surfaced, while Recall can still
+  answer using previously stored memories.
+
+The UI shows automatic-save feedback, the memories used for the current answer,
+memory origin, and a list of uploaded documents. Manually adding, editing,
+searching, and deleting memories remains available.
+
+No database schema migration or new environment variable is required. Memory
+origin is recorded in the existing `memory_type` column (`conversation:…`,
+`manual:…`, or `file_memory`), and the API returns the readable category plus
+an `origin` field. Existing rows without an origin marker are shown as saved
+memories with an unknown origin; existing file chunks remain identifiable by
+their stored source filename. New Qdrant vectors carry the owning `user_id`;
+legacy vectors are still checked against PostgreSQL ownership before they can
+be returned.
+
+Chat messages are limited to 4,000 characters, saved memories to 2,000
+characters, and TXT/PDF uploads to 10 MB.
+
 ## API overview
 
 | Method | Path | Purpose |
@@ -75,7 +111,7 @@ The database table is created automatically at application startup.
 | `GET` | `/memory/{memory_id}?user_id={user_id}` | Get one memory |
 | `PUT` | `/memory/{memory_id}?user_id={user_id}` | Update a memory |
 | `DELETE` | `/memory/{memory_id}?user_id={user_id}` | Delete a memory |
-| `POST` | `/chat` | Ask a question using retrieved memories |
+| `POST` | `/chat` | Chat, save useful facts, and answer using retrieved memories |
 | `POST` | `/files/{user_id}` | Upload a TXT or PDF file |
 
 ## Retrieval evaluation

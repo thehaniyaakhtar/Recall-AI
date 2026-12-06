@@ -114,6 +114,8 @@
     .message.user .message-content { color: var(--text); }
     .input-area { padding: 11px 30px 24px; background: linear-gradient(transparent, var(--bg) 15%); }
     .toast { width: min(100%, 720px); margin: 0 auto 8px; color: var(--danger); font-size: 11px; }
+    .toast.success { color: var(--accent); }
+    .toast.warning { color: #f0c674; }
     .toast:empty { display: none; }
     .composer {
       width: min(100%, 720px); margin: 0 auto; padding: 13px 15px 11px; border: 1px solid rgba(235, 241, 225, .13);
@@ -160,6 +162,15 @@
     .all-memory-card { min-width: 0; padding: 15px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
     .all-memory-card .memory-text { min-height: 40px; margin: 10px 0 13px; color: var(--text); font-size: 11px; }
     .memory-actions { display: flex; justify-content: flex-end; gap: 7px; }
+    .origin-badge { padding: 4px 7px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font-size: 9px; white-space: nowrap; }
+    .upload-library { max-width: 850px; margin: 30px auto 0; }
+    .upload-library h2 { margin: 0; font-family: var(--serif); font-size: 21px; font-weight: 400; }
+    .upload-library > p { margin: 6px 0 13px; color: var(--muted); font-size: 10px; }
+    .upload-library-list { display: grid; gap: 8px; }
+    .upload-library-item { display: flex; justify-content: space-between; gap: 12px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font-size: 10px; }
+    .upload-library-item span:first-child { overflow-wrap: anywhere; }
+    .upload-library-item span:last-child { color: var(--muted); white-space: nowrap; }
+    .upload-library-empty { padding: 13px; border: 1px dashed var(--border); border-radius: 9px; color: var(--muted); font-size: 10px; }
     .text-button { padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; background: transparent; color: var(--muted); font-size: 9px; }
     .text-button:hover { border-color: rgba(235, 241, 225, .25); color: var(--text); }
     .text-button.delete:hover { border-color: rgba(255, 130, 124, .4); color: var(--danger); }
@@ -263,7 +274,7 @@
         <div class="welcome" id="welcome">
           <div class="welcome-kicker">Your second brain</div>
           <h1>Your thoughts,<br /><em>remembered.</em></h1>
-          <p>Pick up where your mind left off. Ask about something you shared, explore a goal, or bring in a document to give your assistant more context.</p>
+          <p>Have a normal conversation. Recall will save useful long-term details, then bring them back when they help answer a future question.</p>
           <p class="suggestion-label">A few places to start</p>
           <div class="suggestions">
             <button class="suggestion" data-question="What am I studying?" type="button"><strong><span class="suggestion-icon">↗</span>Recall a detail</strong><span>What am I studying?</span></button>
@@ -276,25 +287,30 @@
 
       <section class="memory-view" id="memoryView" aria-label="Your saved memories">
         <div class="memory-view-header">
-          <div><div class="eyebrow">A GROWING PICTURE OF YOU</div><h1>Your memories</h1><p>Things you’ve shared, all in one place.</p></div>
+          <div><div class="eyebrow">A GROWING PICTURE OF YOU</div><h1>Your memories</h1><p>Automatically remembered conversations, your notes, and uploaded knowledge.</p></div>
           <button class="primary-button" id="addMemory" type="button">＋ &nbsp; Add a memory</button>
         </div>
         <div class="memory-tools"><input class="memory-search" id="memorySearch" type="search" placeholder="Search your memories…" aria-label="Search your memories" /></div>
         <div class="all-memory-list" id="allMemoryList" aria-live="polite"></div>
+        <section class="upload-library" aria-labelledby="uploadLibraryHeading">
+          <h2 id="uploadLibraryHeading">Knowledge uploads</h2>
+          <p>Ask Recall about any uploaded document in Chat.</p>
+          <div class="upload-library-list" id="uploadLibraryList" aria-live="polite"></div>
+        </section>
       </section>
 
       <div class="input-area">
         <div class="toast" id="toast" role="status"></div>
         <form class="composer" id="chatForm">
-          <textarea id="question" placeholder="What’s on your mind?" aria-label="Your question" rows="2" required></textarea>
-          <div class="composer-bottom"><span class="hint">Enter to send · Shift + Enter for a new line</span><button class="send" id="sendButton" type="submit">Ask Recall <span aria-hidden="true">↗</span></button></div>
+          <textarea id="question" placeholder="Share a detail or ask Recall anything…" aria-label="Your message or question" rows="2" required></textarea>
+          <div class="composer-bottom"><span class="hint">Useful long-term details are remembered automatically · Enter to send</span><button class="send" id="sendButton" type="submit">Send <span aria-hidden="true">↗</span></button></div>
         </form>
       </div>
     </main>
 
     <aside class="memory-panel" id="memoryPanel">
       <div class="panel-top"><h2 class="panel-heading">In this conversation</h2><span class="panel-count" id="contextCount">0 memories</span></div>
-      <p class="panel-description">The details Recall looked at while putting together its answer.</p>
+      <p class="panel-description">Relevant saved details used to put together this answer.</p>
       <div class="panel-rule"></div>
       <div class="memory-list" id="memoryList"><div class="memory-empty">Your conversation is a fresh page. Relevant memories will show up here when you ask something.</div></div>
       <p class="context-note">These are just the relevant memories for this answer—not everything you’ve chosen to save.</p>
@@ -327,10 +343,17 @@
     const main = document.getElementById("main");
     let memories = [];
     let editingMemoryId = null;
+    let editingMemoryOrigin = null;
 
     async function request(url, options) {
       const response = await fetch(url, options);
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        if (!response.ok) throw new Error(`The request failed (${response.status}).`);
+        throw new Error("The server returned an invalid response.");
+      }
       if (!response.ok) throw new Error(data.detail || "The request failed. Please try again.");
       return data;
     }
@@ -383,16 +406,46 @@
         const type = document.createElement("span");
         type.className = "memory-type";
         type.textContent = memory.memory_type || "memory";
+        const origin = document.createElement("span");
+        origin.className = "origin-badge";
+        origin.textContent = memory.origin === "file" ? "Uploaded file" : memory.origin === "conversation" ? "Conversation" : "Saved";
         const score = document.createElement("span");
         score.className = "memory-score";
         score.textContent = `★ ${memory.importance_score ?? "—"}`;
         const text = document.createElement("div");
         text.className = "memory-text";
         text.textContent = memory.memory_text || "";
-        top.append(type, score);
+        top.append(type, origin, score);
         card.append(top, text);
         memoryList.appendChild(card);
       });
+    }
+
+    function showMemoryFeedback(data) {
+      toast.classList.remove("success", "warning");
+      const saved = (data.memories_saved || []).length;
+      const updated = (data.memories_updated || []).length;
+      const conflicts = (data.memory_conflicts || []).length;
+      if (data.memory_status === "failed") {
+        toast.textContent = data.memory_error || "Automatic memory processing failed.";
+        return;
+      }
+      if (conflicts) {
+        toast.classList.add("warning");
+        toast.textContent = "I found a possible conflict and kept both details so you can review them in Your memories.";
+        loadMemories();
+        return;
+      }
+      if (saved || updated) {
+        toast.classList.add("success");
+        const changes = [];
+        if (saved) changes.push(`remembered ${saved} new ${saved === 1 ? "detail" : "details"}`);
+        if (updated) changes.push(`updated ${updated} ${updated === 1 ? "memory" : "memories"}`);
+        toast.textContent = `Recall ${changes.join(" and ")} for future chats.`;
+        loadMemories();
+        return;
+      }
+      toast.textContent = "";
     }
 
     async function sendQuestion(question) {
@@ -403,6 +456,7 @@
       sendButton.disabled = true;
       sendButton.innerHTML = "Thinking <span aria-hidden=\"true\">…</span>";
       toast.textContent = "";
+      toast.classList.remove("success", "warning");
       const answerBody = addMessage("assistant", "Looking through your memories…");
       try {
         const data = await request("/chat", {
@@ -412,10 +466,12 @@
         });
         answerBody.textContent = data.answer || "No answer was returned.";
         showMemories(data.memories_used || []);
+        showMemoryFeedback(data);
         setConnection(true);
       } catch (error) {
         answerBody.textContent = "I couldn’t finish that just now. Your conversation is still here—check that the API and its connected services are running, then try again.";
         toast.textContent = error.message;
+        toast.classList.remove("success", "warning");
         setConnection(false);
       } finally {
         sendButton.disabled = false;
@@ -433,6 +489,7 @@
       );
       document.getElementById("navMemoryCount").textContent = memories.length;
       list.replaceChildren();
+      renderUploadLibrary();
       if (!filtered.length) {
         const empty = document.createElement("div");
         empty.className = "all-empty";
@@ -448,6 +505,9 @@
         const type = document.createElement("span");
         type.className = "memory-type";
         type.textContent = memory.memory_type || "memory";
+        const origin = document.createElement("span");
+        origin.className = "origin-badge";
+        origin.textContent = memory.origin === "file" ? "Uploaded file" : memory.origin === "conversation" ? "Conversation" : memory.origin === "manual" ? "Manual" : "Saved";
         const score = document.createElement("span");
         score.className = "memory-score";
         score.textContent = `★ ${memory.importance_score ?? "—"} importance`;
@@ -466,10 +526,38 @@
         remove.type = "button";
         remove.textContent = "Delete";
         remove.addEventListener("click", () => deleteMemory(memory.id));
-        top.append(type, score);
+        top.append(type, origin, score);
         actions.append(edit, remove);
         card.append(top, text, actions);
         list.appendChild(card);
+      });
+    }
+
+    function renderUploadLibrary() {
+      const list = document.getElementById("uploadLibraryList");
+      const uploads = new Map();
+      memories.filter((memory) => memory.origin === "file").forEach((memory) => {
+        const match = memory.memory_text.match(/^Source file: (.+?)\. Chunk \d+\. Content:/);
+        const filename = match ? match[1] : "Uploaded document";
+        uploads.set(filename, (uploads.get(filename) || 0) + 1);
+      });
+      list.replaceChildren();
+      if (!uploads.size) {
+        const empty = document.createElement("div");
+        empty.className = "upload-library-empty";
+        empty.textContent = "No documents uploaded yet. Add a TXT or PDF from the sidebar.";
+        list.appendChild(empty);
+        return;
+      }
+      uploads.forEach((chunks, filename) => {
+        const item = document.createElement("div");
+        item.className = "upload-library-item";
+        const name = document.createElement("span");
+        name.textContent = filename;
+        const count = document.createElement("span");
+        count.textContent = `${chunks} searchable ${chunks === 1 ? "chunk" : "chunks"}`;
+        item.append(name, count);
+        list.appendChild(item);
       });
     }
 
@@ -508,6 +596,7 @@
 
     function openMemoryDialog(memory) {
       editingMemoryId = memory ? memory.id : null;
+      editingMemoryOrigin = memory ? memory.origin : null;
       document.getElementById("dialogTitle").textContent = memory ? "Edit this memory" : "Add a memory";
       document.getElementById("memoryText").value = memory ? memory.memory_text : "";
       document.getElementById("memoryType").value = memory ? memory.memory_type : "personal";
@@ -560,6 +649,7 @@
       messages.appendChild(welcome);
       showMemories([]);
       toast.textContent = "";
+      toast.classList.remove("success", "warning");
       setView("chat");
       questionInput.focus();
     });
@@ -600,6 +690,7 @@
         memory_type: document.getElementById("memoryType").value.trim(),
         importance_score: Number(document.getElementById("memoryImportance").value)
       };
+      if (editingMemoryOrigin === "conversation") payload.memory_type = `conversation:${payload.memory_type}`;
       if (!payload.memory_text || !payload.memory_type) {
         errorText.textContent = "Add both a memory and a category before saving.";
         save.disabled = false;
