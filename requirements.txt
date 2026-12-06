@@ -14,3 +14,4 @@ google-genai
 langgraph
 python-multipart
 pypdf
+psycopg[binary]
