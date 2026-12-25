@@ -1,8 +1,20 @@
-# Recall AI — Long-Term Memory Assistant
+# Recall AI: one long-term memory for every AI chat
 
-Recall AI is a FastAPI application that saves personal memories, searches them by
-semantic similarity, and uses the relevant results to answer questions. It also
-supports importing TXT and PDF documents as searchable memory chunks.
+ChatGPT, Claude and Gemini each forget you, or remember you separately. Recall
+is one memory that you own and can use with all of them:
+
+- **Browser extension.** Learns lasting facts from the messages you send, and
+  adds the relevant ones to a new message when you ask it to.
+- **Chatbot.** Recall's own chat, in the browser side panel and on the web.
+- **Memory server.** A FastAPI app that extracts, de-duplicates, stores and
+  searches memories. The other two are both clients of it.
+
+```text
+ChatGPT / Claude / Gemini ── extension ──┐
+Side panel chat ─────────────────────────┼── Recall server ── Postgres (memories)
+Web app (/ui/) ──────────────────────────┘        ├── Qdrant (semantic search)
+                                                  └── Gemini (extraction, answers)
+```
 
 ## Features
 
@@ -18,11 +30,11 @@ supports importing TXT and PDF documents as searchable memory chunks.
 
 ## Requirements
 
-- Python 3.10 or newer
+- Python 3.10 to 3.13 (the pinned PyTorch has no 3.14 build)
 - PostgreSQL (optional for local development; SQLite is used when
   `DATABASE_URL` is not set)
-- Qdrant (optional for local development; an in-memory collection is used when
-  `QDRANT_URL` is not set)
+- Qdrant (optional; without `QDRANT_URL`, search vectors are kept in memory and
+  rebuilt from the database at startup)
 - A Gemini API key for AI-generated answers
 
 ## Setup
@@ -42,6 +54,13 @@ use:
 ```dotenv
 GEMINI_API_KEY=your-gemini-api-key
 
+# Needed for any server that isn't on your own computer. Use a long random value.
+RECALL_API_KEY=your-recall-key
+
+# Optional: defaults to gemini-2.5-flash. Google limits that model to accounts
+# that already used it; new Gemini projects need a newer one.
+GEMINI_MODEL=gemini-3.5-flash-lite
+
 # Optional: defaults to a local SQLite database.
 DATABASE_URL=postgresql://username:password@localhost:5432/long_term_memory
 
@@ -50,9 +69,7 @@ QDRANT_URL=https://your-qdrant-instance
 QDRANT_API_KEY=your-qdrant-api-key
 ```
 
-Do not commit `.env` or put real credentials in source control. The local
-in-memory Qdrant collection is temporary: its vectors are lost when the process
-stops. Configure a Qdrant instance for persistent memory search.
+Do not commit `.env` or put real credentials in source control.
 
 ## Run
 
@@ -68,6 +85,57 @@ python -m uvicorn app.main:app --reload
 
 The database table is created automatically at application startup.
 
+## Browser extension
+
+Works in Chrome, Edge and other Chromium browsers (version 116 or newer).
+
+1. Start the server, or deploy it.
+2. Open `chrome://extensions`, turn on **Developer mode**, choose
+   **Load unpacked** and pick the `extension` folder.
+3. Click the Recall icon, enter the server address and key, and connect.
+
+| Do this | To |
+| --- | --- |
+| Press `Alt+R`, or click **Recall** by the message box | See memories that fit your draft, then add the ones you want |
+| Send a message as usual | Let Recall save any lasting facts in it, with Undo |
+| Select text, right-click, **Remember this in Recall** | Save something yourself |
+| Click the Recall icon | Chat with Recall, or search and delete memories |
+
+Nothing is added to a message without you choosing it. While **Learn from
+messages I send** is on, messages of 12 characters or more on the three
+supported sites go to your Recall server and from there to the Gemini API.
+Messages that look like they contain a password or API key are skipped, but the
+check is simple, so don't rely on it.
+
+If a site redesigns its page and Recall stops finding the message box, update
+the selectors in `extension/sites.js`.
+
+## Deploy on Railway
+
+1. Create one project with two services: this repository and a PostgreSQL
+   database.
+2. In the **repository** service, under Variables, set:
+
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (use your database service's exact name) |
+   | `GEMINI_API_KEY` | your Gemini key |
+   | `RECALL_API_KEY` | a long random value, also entered in the extension |
+
+3. Under Settings, Networking, generate a public domain. Use that `https://`
+   address in the extension.
+
+`railway.json` sets the start command, so no other setup is needed.
+
+| Message in the deploy log | Cause |
+| --- | --- |
+| `DATABASE_URL is missing or empty` | The variable is on the database service, or was never added to the app service |
+| `unresolved variable reference` | The name inside `${{ }}` doesn't match the database service |
+| host name can't be resolved | The app and database are in different projects or environments |
+| `password authentication failed` | The URL was pasted by hand and is out of date; use the reference |
+
+The app retries for about 40 seconds if the database is still starting.
+
 ## Conversational memory
 
 Chat messages are checked for useful long-term facts before the assistant
@@ -78,7 +146,7 @@ memory, while ambiguous contradictions are kept and reported so they can be
 reviewed in the memory library.
 
 The chat response keeps the existing `question`, `memories_used`, and `answer`
-fields, and adds:
+fields. It accepts an optional `history` list of earlier turns, and adds:
 
 - `memories_saved` and `memories_updated`: facts that were saved or changed.
 - `memory_conflicts`: conflicting facts that were retained for review.
@@ -112,7 +180,19 @@ characters, and TXT/PDF uploads to 10 MB.
 | `PUT` | `/memory/{memory_id}?user_id={user_id}` | Update a memory |
 | `DELETE` | `/memory/{memory_id}?user_id={user_id}` | Delete a memory |
 | `POST` | `/chat` | Chat, save useful facts, and answer using retrieved memories |
+| `POST` | `/recall` | Find memories that fit a draft message |
+| `POST` | `/remember` | Save lasting facts from a message, without replying |
+| `GET` | `/status` | Check the address, key and database |
 | `POST` | `/files/{user_id}` | Upload a TXT or PDF file |
+
+When `RECALL_API_KEY` is set, every route above needs it in an `X-Recall-Key`
+header. When it isn't, only requests from the same computer are accepted.
+
+## Tests
+
+```powershell
+python -m unittest discover -s tests -t .
+```
 
 ## Retrieval evaluation
 
@@ -149,6 +229,10 @@ app/
   memory/         Memory, retrieval, and file-processing services
   static/         Web interface
   vector_store/   Qdrant client and collection operations
+  llm.py          The one place that calls Gemini
+  security.py     Shared-key check
+extension/        Browser extension (Manifest V3)
+railway.json      Railway start command and health check
 evaluate_memory.py
 requirements.txt
 ```
