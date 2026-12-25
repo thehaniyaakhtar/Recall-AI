@@ -59,6 +59,15 @@ def store_memory_vector(memory_id, embedding, user_id=None):
     )
 
 
+def existing_vector_ids(memory_ids):
+    points = client.retrieve(
+        collection_name=COLLECTION_NAME,
+        ids=memory_ids,
+        with_payload=False,
+    )
+    return {point.id for point in points}
+
+
 def delete_memory_vector(memory_id):
     client.delete(
         collection_name=COLLECTION_NAME,
