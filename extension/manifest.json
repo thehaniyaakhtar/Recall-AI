@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Recall: long-term memory for AI chats",
+  "short_name": "Recall",
+  "version": "1.0.0",
+  "description": "One memory across ChatGPT, Claude and Gemini. Recall learns lasting facts from your chats and brings them back when they help.",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "Open Recall" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "permissions": ["storage", "sidePanel", "contextMenus"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"],
+      "js": ["sites.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

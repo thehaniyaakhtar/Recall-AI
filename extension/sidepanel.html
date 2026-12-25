@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Recall</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header>
+    <div class="brand"><span aria-hidden="true">✳</span> recall</div>
+    <nav aria-label="Recall">
+      <button data-view="chat" type="button">Chat</button>
+      <button data-view="memories" type="button">Memories</button>
+      <button data-view="settings" type="button">Settings</button>
+    </nav>
+  </header>
+
+  <main id="chat" hidden>
+    <div id="messages" aria-live="polite"></div>
+    <form id="chatForm">
+      <textarea id="question" rows="2" maxlength="4000" placeholder="Ask, or tell Recall something…" aria-label="Your message" required></textarea>
+      <button class="primary" type="submit">Send</button>
+    </form>
+  </main>
+
+  <main id="memories" hidden>
+    <form id="addForm">
+      <input id="newMemory" maxlength="2000" placeholder="Add something to remember" aria-label="New memory" required />
+      <button class="primary" type="submit">Save</button>
+    </form>
+    <input id="search" type="search" placeholder="Search memories" aria-label="Search memories" />
+    <p id="memoryStatus" role="status"></p>
+    <ul id="memoryList"></ul>
+  </main>
+
+  <main id="settings" hidden>
+    <form id="connectForm">
+      <h1>Connect your Recall server</h1>
+      <label for="serverUrl">Server address</label>
+      <input id="serverUrl" placeholder="http://127.0.0.1:8000" autocomplete="off" required />
+      <label for="key">Recall key</label>
+      <input id="key" type="password" autocomplete="off" />
+      <p class="hint">The RECALL_API_KEY you set on the server. Leave it empty if Recall runs on this computer without one.</p>
+      <label class="check"><input id="learn" type="checkbox" />
+        <span>Learn from messages I send
+          <small>Messages you send on ChatGPT, Claude and Gemini go to your Recall server, which uses the Gemini API to pick out lasting facts.</small></span></label>
+      <button class="primary" type="submit">Connect</button>
+      <p id="connectStatus" role="status"></p>
+    </form>
+  </main>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>
