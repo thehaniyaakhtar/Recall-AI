@@ -410,11 +410,9 @@ class RecallMemoryTests(unittest.TestCase):
                 return_value=[],
             ),
             patch.object(
-                chat_graph_module.client.models,
-                "generate_content",
-                return_value=SimpleNamespace(
-                    text="I don't have enough remembered information."
-                ),
+                chat_graph_module,
+                "generate_text",
+                return_value="I don't have enough remembered information.",
             ) as generate,
         ):
             result = chat_graph_module.chat_graph.invoke({
@@ -452,13 +450,13 @@ class RecallMemoryTests(unittest.TestCase):
         }
 
         with patch.object(
-            chat_graph_module.client.models,
-            "generate_content",
-            return_value=SimpleNamespace(text="Fraud detection; before January."),
+            chat_graph_module,
+            "generate_text",
+            return_value="Fraud detection; before January.",
         ) as generate:
             result = chat_graph_module.compress_context_node(state)
 
-        prompt = generate.call_args.kwargs["contents"]
+        prompt = generate.call_args.args[0]
         self.assertIn(memories[0]["memory_text"], prompt)
         self.assertIn(memories[1]["memory_text"], prompt)
         self.assertEqual(result["compressed_context"], "Fraud detection; before January.")
@@ -474,7 +472,7 @@ class RecallMemoryTests(unittest.TestCase):
             yield self.db
 
         main_module.app.dependency_overrides[main_module.get_db] = override_get_db
-        client = TestClient(main_module.app)
+        client = TestClient(main_module.app, client=("127.0.0.1", 5000))
 
         created = client.post(
             "/memories",

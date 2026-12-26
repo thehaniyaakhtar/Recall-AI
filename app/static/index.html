@@ -328,6 +328,14 @@
     </form>
   </dialog>
 
+  <dialog id="keyDialog">
+    <form class="dialog-form" id="keyForm" method="dialog">
+      <div class="dialog-heading"><div><h2>Unlock Recall</h2><p>Enter the RECALL_API_KEY set on this server.</p></div></div>
+      <div class="field"><label for="recallKey">Recall key</label><input id="recallKey" type="password" autocomplete="off" required /></div>
+      <div class="dialog-actions"><button class="primary-button" type="submit">Unlock</button></div>
+    </form>
+  </dialog>
+
   <script>
     const USER_ID = 1;
     const messages = document.getElementById("messages");
@@ -338,6 +346,7 @@
     const fileInput = document.getElementById("fileInput");
     const uploadStatus = document.getElementById("uploadStatus");
     const memoryDialog = document.getElementById("memoryDialog");
+    const keyDialog = document.getElementById("keyDialog");
     const memoryForm = document.getElementById("memoryForm");
     const memorySearch = document.getElementById("memorySearch");
     const main = document.getElementById("main");
@@ -345,8 +354,16 @@
     let editingMemoryId = null;
     let editingMemoryOrigin = null;
 
-    async function request(url, options) {
-      const response = await fetch(url, options);
+    let recallKey = "";
+    try { recallKey = localStorage.getItem("recallKey") || ""; } catch { /* storage blocked */ }
+    let chatHistory = [];
+
+    async function request(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: { ...(options.headers || {}), ...(recallKey ? { "X-Recall-Key": recallKey } : {}) }
+      });
+      if (response.status === 401 && !keyDialog.open) keyDialog.showModal();
       let data;
       try {
         data = await response.json();
@@ -462,9 +479,14 @@
         const data = await request("/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ user_id: USER_ID, question: cleaned })
+          body: JSON.stringify({ user_id: USER_ID, question: cleaned, history: chatHistory })
         });
         answerBody.textContent = data.answer || "No answer was returned.";
+        chatHistory = [
+          ...chatHistory,
+          { role: "user", text: cleaned },
+          { role: "assistant", text: answerBody.textContent.slice(0, 8000) }
+        ].slice(-12);
         showMemories(data.memories_used || []);
         showMemoryFeedback(data);
         setConnection(true);
@@ -634,6 +656,7 @@
       button.addEventListener("click", () => setView(button.dataset.view));
     });
     document.getElementById("newChat").addEventListener("click", () => {
+      chatHistory = [];
       messages.replaceChildren();
       const welcome = document.createElement("div");
       welcome.className = "welcome";
@@ -713,6 +736,12 @@
       } finally {
         save.disabled = false;
       }
+    });
+
+    document.getElementById("keyForm").addEventListener("submit", () => {
+      recallKey = document.getElementById("recallKey").value.trim();
+      try { localStorage.setItem("recallKey", recallKey); } catch { /* kept for this visit only */ }
+      loadMemories();
     });
 
     request("/").then(() => setConnection(true)).catch(() => setConnection(false));

@@ -1,14 +1,7 @@
-import os
 import json
 
-from dotenv import load_dotenv
-from google import genai
+from app.llm import generate_text
 
-load_dotenv()
-
-client = genai.Client(
-    api_key = os.getenv("GEMINI_API_KEY")
-)
 
 def extract_memories(user_message):
     prompt = f"""
@@ -40,15 +33,9 @@ User message JSON string:
 {json.dumps(user_message)}
 """
 
-    response = client.models.generate_content(
-            model = "gemini-2.5-flash",
-            contents = prompt
-    )
+    response = generate_text(prompt, as_json=True)
 
-    if not response.text:
-        raise ValueError("The memory extraction model returned no response.")
-
-    extracted = json.loads(response.text)
+    extracted = json.loads(response)
     if not isinstance(extracted, list):
         raise ValueError("The memory extraction model returned an invalid list.")
 

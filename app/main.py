@@ -1,6 +1,7 @@
 import logging
 from pathlib import Path
-from typing import Annotated
+from threading import Thread
+from typing import Annotated, Literal
 
 from fastapi import (
     Depends,
@@ -17,8 +18,9 @@ from sqlalchemy.orm import Session
 
 from app.agent.chat_graph import chat_graph
 from app.agent.graph import graph as memory_graph
-from app.database.base import Base
-from app.database.database import SessionLocal, engine
+from app.agent.retrieval import retrieve_relevant_memories
+from app.database.database import SessionLocal, init_database
+from app.database.models import Memory
 from app.memory.file_processing import extract_file_text, save_file_memories
 from app.memory.memory_service import (
     create_memory,
@@ -28,16 +30,21 @@ from app.memory.memory_service import (
     memory_to_dict,
     update_memory,
 )
+from app.memory.reindex import restore_missing_vectors
 from app.memory.schemas import MemoryCreate, MemoryUpdate
+from app.security import require_api_key
 
 app = FastAPI(title="Long Term Memory AI Assistant")
+app.middleware("http")(require_api_key)
 logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 @app.on_event("startup")
 def startup_event():
-    Base.metadata.create_all(bind=engine)
+    init_database()
+    # In the background, because the embedding model takes a while to load.
+    Thread(target=restore_missing_vectors, daemon=True).start()
 
 
 def get_db():
@@ -167,8 +174,72 @@ def delete_single_memory(
     }
 
 
+@app.get("/status")
+def status(user_id: Annotated[int, Query(gt=0)] = 1, db: Session = Depends(get_db)):
+    """Lets a client check the URL, key and database in one call."""
+    count = db.query(Memory).filter(Memory.user_id == user_id).count()
+    return {"status": "ok", "memories": count}
+
+
+class RecallRequest(BaseModel):
+    user_id: int = Field(gt=0)
+    text: str = Field(default="", max_length=4000)
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+@app.post("/recall")
+def recall(request: RecallRequest, db: Session = Depends(get_db)):
+    """Find memories for a draft message. No LLM call, so it is quick."""
+    text = request.text.strip()
+    if text:
+        memories = retrieve_relevant_memories(request.user_id, text)
+        return {"memories": memories[:request.limit]}
+
+    # Nothing typed yet: offer the most important things we know.
+    important = (
+        db.query(Memory)
+        .filter(Memory.user_id == request.user_id, Memory.memory_type != "file_memory")
+        .order_by(Memory.importance_score.desc(), Memory.id.desc())
+        .limit(request.limit)
+    )
+    return {"memories": [memory_to_dict(memory) for memory in important]}
+
+
+class RememberRequest(BaseModel):
+    user_id: int = Field(gt=0)
+    message: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/remember")
+def remember(request: RememberRequest):
+    """Save lasting facts from a message sent to any chatbot, without replying."""
+    try:
+        result = memory_graph.invoke({
+            "user_id": request.user_id,
+            "user_message": request.message,
+        })
+    except Exception as error:
+        logger.exception("Remembering failed for user %s.", request.user_id)
+        raise HTTPException(
+            status_code=502,
+            detail="Recall couldn't process that message. Check the server logs.",
+        ) from error
+
+    return {
+        "saved": result.get("saved_memories", []),
+        "updated": result.get("updated_memories", []),
+        "conflicts": result.get("memory_conflicts", []),
+    }
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=8000)
+
+
 class ChatRequest(BaseModel):
     user_id: int = Field(gt=0)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
     question: str = Field(min_length=1, max_length=4000)
 
     @field_validator("question")
@@ -199,6 +270,7 @@ def chat(request: ChatRequest):
     result = chat_graph.invoke({
         "user_id": request.user_id,
         "question": request.question,
+        "history": [turn.model_dump() for turn in request.history],
         "memories": [],
         "compressed_context": "",
         "answer": ""
