@@ -1,5 +1,7 @@
 # Recall AI: one long-term memory for every AI chat
 
+**Built with:** Python, FastAPI, LangGraph, PostgreSQL, Qdrant, Sentence Transformers, Google Gemini, Chrome extension (Manifest V3)
+
 ChatGPT, Claude and Gemini each forget you, or remember you separately. Recall
 is one memory that you own and can use with all of them:
 
